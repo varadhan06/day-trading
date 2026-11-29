@@ -1,0 +1,114 @@
+# ─── Intraday Trading Bot Configuration ────────────────────────────────────────
+
+trading:
+  # Multi-stock watchlist — bot scans all during market hours
+  watchlist:
+    - "ICICIBANK"
+    - "SBIN"
+    - "BHARTIARTL"
+    - "LT"
+  exchange: "NSE"
+  timeframe: "5Min"            # primary candle: 5-minute bars
+  product_type: "margin"       # MIS (margin intraday) for intraday trades
+
+# ─── Market Hours (IST) ──────────────────────────────────────────────────────
+market:
+  open: "09:15"                  # bot waits for this, then connects the feed
+  close: "15:30"                 # bot stops itself after this
+  no_new_trades_after: "15:00"   # risk manager refuses new entries after this
+  # Square-off time is read from risk.square_off_time (below).
+  # The ORB opening range length is orb.range_minutes (below).
+  # NSE trading holidays (YYYY-MM-DD). The bot refuses to start on these dates
+  # and on weekends. Keep this list current each year (nseindia.com → holidays).
+  # Observed in the Pi logs: the bot ran all day on 2026-10-20 (Dussehra) and
+  # 2026-11-24 (Guru Nanak Jayanti) with zero ticks and frozen prices.
+  holidays:
+    - "2026-12-25"               # Christmas
+  # Data-health alerts (minutes). During market hours, alert if the websocket
+  # delivers no ticks, or no new completed 5-min bar arrives, for this long.
+  stale_ticks_alert_minutes: 10
+  stale_bars_alert_minutes: 15
+
+# ─── Paper Trading Costs ──────────────────────────────────────────────────────
+# Paper fills previously executed at the last price with zero costs, which made
+# paper P&L optimistic by roughly the full round-trip cost per trade. These are
+# applied to every paper fill: buys fill at ltp*(1+slippage) and pay commission,
+# sells fill at ltp*(1-slippage) and pay commission. Set to match your actual
+# ICICI Direct plan (brokerage + STT + exchange charges + GST + stamp duty).
+paper:
+  commission_pct: 0.0005         # 0.05% per side (0.10% round trip)
+  slippage_pct: 0.0005           # 0.05% adverse fill vs last price
+
+# ─── Strategy: Opening Range Breakout (ORB) ───────────────────────────────────
+orb:
+  enabled: true
+  range_minutes: 15              # 9:15–9:30 forms the range; breakouts taken for the next 60 min
+  breakout_buffer_pct: 0.001     # price must break range by 0.1% to confirm
+  volume_multiplier: 1.5         # volume must be 1.5x avg at breakout
+  stop_loss_pct: 0.005           # 0.5% stop from entry
+  target_pct: 0.010              # 1.0% target (2:1 R:R)
+  max_trades_per_day: 2          # max ORB entries per day
+
+# ─── Strategy: VWAP Reversion ─────────────────────────────────────────────────
+# DISABLED: backtest shows VWAP losing in current trending market.
+# Re-enable on range-bound days or with stricter filters.
+vwap:
+  enabled: false
+  deviation_pct: 0.007
+  rsi_period: 14
+  rsi_oversold: 35
+  rsi_overbought: 70
+  stop_loss_pct: 0.004
+  target_pct: 0.005
+  max_trades_per_day: 2
+
+# ─── Strategy: Momentum Scalping ──────────────────────────────────────────────
+momentum:
+  enabled: true
+  ema_fast: 5                    # 5-period EMA on 5-min chart
+  ema_slow: 13                   # 13-period EMA
+  rsi_period: 9                  # faster RSI for scalping
+  rsi_threshold: 50              # lowered from 55 (more signals)
+  volume_multiplier: 1.0         # lowered from 1.3 (don't require big surge)
+  stop_loss_pct: 0.004           # 0.4% tight stop
+  target_pct: 0.008              # 0.8% target (2:1 R:R)
+  trailing_stop_pct: 0.003       # 0.3% trail below the high once armed
+  # The trail only ARMS once price is this far above entry. Previously it armed
+  # on the first tick above entry, which tightened the stop from -0.4% to about
+  # -0.3% on every trade that briefly went green: 38 of 47 trailing exits over
+  # 5 weeks of paper trading were losers (avg -0.18%). 0.4% = one risk unit.
+  trailing_activation_pct: 0.004
+  max_trades_per_day: 4          # increased from 3
+
+# ─── Risk Management ──────────────────────────────────────────────────────────
+risk:
+  # Per-trade. NOTE: with 0.4-0.5% stops, the 15% allocation cap binds first on
+  # every trade (15% x 0.4% = 0.06% of equity at risk), so risk_per_trade_pct
+  # is not what you actually risk. The bot logs the effective risk on each entry.
+  # To really risk 1% per trade with a 0.4% stop you would need a cap of ~250%
+  # (intraday leverage); decide deliberately before changing either number.
+  max_position_pct: 0.15         # max 15% of capital per trade (intraday allows more)
+  risk_per_trade_pct: 0.01       # risk 1% of capital per trade (see note)
+  max_open_positions: 2          # max simultaneous positions
+
+  # Daily limits — HARD stops
+  max_daily_loss_pct: 0.02       # halt ALL trading if down 2% today
+  max_daily_loss_amount: 2000    # or ₹2,000 absolute (whichever hits first)
+  max_daily_trades: 8            # max total trades per day
+  max_daily_profit_pct: 0.03     # optional: stop after 3% profit (lock gains)
+
+  # Mandatory square-off
+  force_square_off: true         # ALWAYS close all at 3:20 PM
+  square_off_time: "15:20"       # IST
+
+  # Circuit breaker
+  max_drawdown_pct: 0.05         # reserved; NOT enforced
+  consecutive_loss_halt: 3       # halt after 3 consecutive losses
+
+# ─── Backtest ─────────────────────────────────────────────────────────────────
+backtest:
+  start_date: "2026-07-01"
+  end_date: "2026-07-25"
+  initial_capital: 100000
+  commission_pct: 0.001
+  slippage_pct: 0.0005

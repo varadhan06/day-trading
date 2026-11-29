@@ -1,0 +1,47 @@
+# daytrader-web.service — 24/7 dashboard (read-only, plus a token-gated /token page).
+#
+# The dashboard only READS logs/trading.db; it has no broker connection and no
+# session-token dependency, so Restart=always is correct here (unlike the bot,
+# which self-stops at market close and must NOT be auto-restarted into a loop).
+#
+# ACCESS MODEL (VPN + token): this unit binds 0.0.0.0 so a device on your
+# private home VPN can reach the dashboard by the Pi's IP (e.g.
+# http://10.6.9.17:5000). Because it is no longer localhost-only, you MUST set a
+# token so the page/API are not open to anything that reaches the Pi:
+#     echo 'DASHBOARD_TOKEN=<long-random-secret>' >> /home/pi/day-trading/.env
+# web.py reads it from .env (via python-dotenv). First visit on each device with
+# ?token=<secret> to set the auth cookie; missing/wrong token -> HTTP 401.
+#
+# If you prefer localhost-only + SSH tunnel instead, change ExecStart back to
+#   ExecStart=/home/pi/.local/bin/uv run web.py --port 5000
+# (no --host) and you can omit DASHBOARD_TOKEN.
+#
+# NEVER port-forward this port to the public internet. VPN only. A single shared
+# token over HTTP is a backstop to the VPN, not a substitute for real auth + TLS
+# on an internet-exposed service.
+#
+# Install on the Raspberry Pi:
+#   1. Edit User= and the paths below to match your Pi (whoami / project dir).
+#   2. Add DASHBOARD_TOKEN=... to .env (see above).
+#   3. sudo cp deploy/daytrader-web.service /etc/systemd/system/
+#   4. sudo systemctl daemon-reload
+#   5. sudo systemctl enable --now daytrader-web
+#   6. Check:  systemctl status daytrader-web
+
+[Unit]
+Description=Day-trading bot dashboard (VPN + token)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/day-trading
+# uv must be on PATH; adjust if installed elsewhere (e.g. /home/pi/.local/bin).
+Environment=PATH=/home/pi/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/pi/.local/bin/uv run web.py --host 0.0.0.0 --port 5000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
